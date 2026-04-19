@@ -1,6 +1,6 @@
 import numpy as np
 from Pack_ExtremPoint.config import ITEMS_CONFIG, TRUCK_CONFIG
-from Pack_ExtremPoint.pack import pack, update_max_weight
+from Pack_ExtremPoint.pack import pack
 from Pack_ExtremPoint.resources import Item, GlobalClass, Truck
 
 _GLOBAL_ITEMS_CONFIG = ITEMS_CONFIG
@@ -63,19 +63,28 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     gene_idx = 0
     num_cats = len(ga_coding)
     consecutive_fails = 0
+    force_fragile = False
+    
+    # 优化：延迟检查计数器（每装N个货物才检查一次填平逻辑）
+    items_since_last_check = 0
+    CHECK_INTERVAL = 10
 
     while True:
-        start_z = min(p[2] for p in global_sys.extreme_points) if global_sys.extreme_points else 0
-
         rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}
         if not rem_dict:
             global_sys.update_record()
             break
 
-        cat_key = f"G{ga_coding[gene_idx]}"
+        # 决定当前要装什么
+        if force_fragile and inventory.get("G3"):
+            cat_key = "G3"
+        else:
+            cat_key = f"G{ga_coding[gene_idx]}"
+            force_fragile = False
 
         if not inventory[cat_key]:
             gene_idx = (gene_idx + 1) % num_cats
+            force_fragile = False
             continue
 
         current_item = inventory[cat_key][0]
@@ -84,34 +93,36 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
         if result == "SUCCESS":
             inventory[cat_key].pop(0)
             consecutive_fails = 0
-            # 检查是否层已满
-            # 判断标准：放置后最小z坐标增大，说明空缺被填平，层已满
-            if global_sys.extreme_points:
-                new_min_z = min(p[2] for p in global_sys.extreme_points)
-                if new_min_z > start_z:
-                    # 最小z坐标增大了，说明填平了一层
-                    # print(f"[DEBUG] LAYER_FULL detected! start_z={start_z}, new_min_z={new_min_z}")
-                    if start_z == 0:
-                        update_max_weight(global_sys)
-                    # 直接处理LAYER_FULL逻辑
-                    current_min_z = min(p[2] for p in global_sys.extreme_points)
-                    distance = global_sys.current_truck.H - current_min_z
-                    # print(f"[DEBUG] LAYER_FULL triggered! distance={distance}, H={global_sys.current_truck.H}")
-                    if 43 < distance < 100:
-                        gene_idx = 3  # 切换到易碎品
-                        # print(f"[DEBUG] Switching to fragile items (G3)")
+            items_since_last_check += 1
+
+            # 优化：只在达到检查间隔时才执行完整检查
+            need_full_check = (items_since_last_check >= CHECK_INTERVAL)
+            
+            if need_full_check:
+                avg_height = global_sys.cached_avg_height
+                current_max_h = global_sys.cached_max_height
+
+                is_layer_full = (avg_height > current_max_h * 0.7 and current_max_h > 0)
+
+                if is_layer_full:
+                    truck = global_sys.current_truck
+                    used_volume = truck.load_space
+                    if used_volume > truck.max_val * 0.7:
+                        force_fragile = True
                     else:
-                        gene_idx = (gene_idx + 1) % num_cats  # 切换到下一个货物类型
-                        # print(f"[DEBUG] Switching to next category, gene_idx={gene_idx}")
-                    # 跳过当前inventory中为空的货物类型，找到下一个有货的类型
-                    for _ in range(5):
-                        cat_key_check = f"G{ga_coding[gene_idx]}"
-                        if inventory[cat_key_check]:
-                            break
+                        force_fragile = False
                         gene_idx = (gene_idx + 1) % num_cats
-                    # 层满不是失败，重置失败计数
+                        for _ in range(5):
+                            cat_key_check = f"G{ga_coding[gene_idx]}"
+                            if inventory[cat_key_check]:
+                                break
+                            gene_idx = (gene_idx + 1) % num_cats
+                    
                     consecutive_fails = 0
+                    items_since_last_check = 0
                     continue
+                else:
+                    items_since_last_check = 0
         elif result == "CATEGORY_FAIL":
             gene_idx = (gene_idx + 1) % num_cats
             consecutive_fails += 1
@@ -122,11 +133,18 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
 
         if result == "TRUCK_END":
             global_sys.update_record()
+            rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}
+            if not rem_dict:
+                break
+                
             next_model = ga_truck_sequence[truck_seq_idx % num_trucks]
-
             truck_seq_idx += 1
             global_sys.open_new_truck(next_model)
             consecutive_fails = 0
+            items_since_last_check = 0
+            force_fragile = False
+
+            gene_idx = (gene_idx + 1) % num_cats
 
     # 结果处理
     min_vol_util = 1.0
@@ -146,5 +164,5 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
             {"id": i.item_id, "truck_id": i.truck_id, "pos": i.pos, "orient": i.current_orient,"orient_map": i.possible_orientations}
             for i in all_items_list if i.is_packed
         ]
-        res["history"] = global_sys.history_records  # 添加历史记录
+        res["history"] = global_sys.history_records
     return res

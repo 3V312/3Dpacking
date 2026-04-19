@@ -10,6 +10,8 @@ def analysis(result):
 
     history = result.get("history", [])
     packed_items = result.get("packed_items", [])
+    total_trucks = result.get("total_trucks", 0)
+    total_cost = result.get("total_cost", 0)
 
     # 结构化数据存储
     structured_data = {
@@ -32,11 +34,28 @@ def analysis(result):
             "Orientation": cn_name
         })
 
-    _auto_save(structured_data)
+    # 计算总载重率和总载容率
+    total_weight_util = 0
+    total_vol_util = 0
+    for rec in history:
+        total_weight_util += rec[3]  # WeightUtil
+        total_vol_util += rec[2]  # VolUtil
+    avg_weight_util = total_weight_util / len(history) if history else 0
+    avg_vol_util = total_vol_util / len(history) if history else 0
+
+    # 总览信息
+    overview = {
+        "总运输车辆数": total_trucks,
+        "总运输成本": total_cost,
+        "平均载重率": avg_weight_util,
+        "平均载容率": avg_vol_util
+    }
+
+    _auto_save(structured_data, overview)
     return structured_data
 
 
-def _auto_save(structured_data, save_dir=r"D:\PyCharm 2025.2.3\PROJECTS\3Dpacking\result"):
+def _auto_save(structured_data, overview=None, save_dir=r"D:\PyCharm 2025.2.3\PROJECTS\3Dpacking\result"):
     if not os.path.exists(save_dir):
         os.makedirs(save_dir)
 
@@ -52,6 +71,12 @@ def _auto_save(structured_data, save_dir=r"D:\PyCharm 2025.2.3\PROJECTS\3Dpackin
     path = os.path.join(save_dir, f"test_1_{ts}.xlsx")
 
     with pd.ExcelWriter(path) as writer:
+        # 总览工作表
+        if overview:
+            overview_df = pd.DataFrame([overview])
+            overview_df.to_excel(writer, sheet_name="Overview", index=False)
+        # 车辆汇总工作表
         pd.DataFrame(sum_list).to_excel(writer, sheet_name="Summary", index=False)
+        # 货物明细工作表
         pd.DataFrame(det_list).to_excel(writer, sheet_name="Details", index=False)
     print(f">>> Report saved: {path}")

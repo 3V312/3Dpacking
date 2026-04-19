@@ -99,6 +99,7 @@ def pack(global_sys, item):
         return "TRUCK_END"
 
     orients = list(item.possible_orientations.keys())
+    np.random.shuffle(orients)
 
     best_fit = None
 
@@ -109,6 +110,11 @@ def pack(global_sys, item):
 
         for idx in valid_indices:
             p = global_sys.extreme_points[idx]
+            
+            # 硬约束：易碎品不能放在底层（Z=0）
+            if item.category == "易碎" and p[2] == 0:
+                continue
+            
             target_z = p[2] + orient[2]
             if target_z == p[3] or target_z == p[4]:
                 return packing(global_sys, item, orient, p)
@@ -117,6 +123,12 @@ def pack(global_sys, item):
             best_fit = (orient, global_sys.extreme_points[valid_indices[0]])
 
     if best_fit:
+        # 再次检查best_fit是否违反易碎品约束
+        if item.category == "易碎" and best_fit[1][2] == 0:
+            # 关键修改：如果车厢是空的，允许易碎品放底层
+            if global_sys.current_truck.load_space == 0:
+                return packing(global_sys, item, best_fit[0], best_fit[1])
+            return "CATEGORY_FAIL"
         return packing(global_sys, item, best_fit[0], best_fit[1])
 
     return "CATEGORY_FAIL"
@@ -140,6 +152,9 @@ def packing(global_sys, item, orient, point):
 
     global_sys.current_truck.load_weight += item.weight
     global_sys.current_truck.load_space += (l * w * h)
+    
+    # 标记高度统计缓存为脏
+    global_sys.invalidate_height_stats()
 
     renew_extreme_points(global_sys, orient, point)
 

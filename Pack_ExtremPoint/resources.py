@@ -51,6 +51,7 @@ class Truck:
         self.H = h
         self.load_space=0
         self.load_weight = 0
+        self.max_val=l*w*h
         self.max_weight = max_weight
         self.cost = cost
 
@@ -74,6 +75,42 @@ class GlobalClass:
         self.total_cost = 0
         self.total_truck_count = 0
         self.history_records = []
+        
+        # 高度图统计缓存（新增）
+        self._cached_avg_height = 0.0
+        self._cached_max_height = 0
+        self._stats_dirty = True
+
+    def update_height_stats(self):
+        """更新高度图统计缓存（仅在标记为脏时重新计算）"""
+        if not self._stats_dirty or self.height_map is None:
+            return
+        
+        h_map = self.height_map
+        occupied_mask = h_map > 0
+        self._cached_avg_height = float(h_map[occupied_mask].mean()) if np.any(occupied_mask) else 0.0
+        
+        valid_map = h_map[h_map >= 0]
+        self._cached_max_height = int(np.max(valid_map)) if valid_map.size > 0 else 0
+        
+        self._stats_dirty = False
+    
+    def invalidate_height_stats(self):
+        """标记统计缓存为脏（装箱后调用）"""
+        self._stats_dirty = True
+    
+    @property
+    def cached_avg_height(self):
+        """获取缓存的平均高度（自动更新）"""
+        self.update_height_stats()
+        return self._cached_avg_height
+    
+    @property
+    def cached_max_height(self):
+        """获取缓存的最大高度（自动更新）"""
+        self.update_height_stats()
+        return self._cached_max_height
+
     def open_new_truck(self, truck_model):
         t_cfg = TRUCK_CONFIG[truck_model]
         self.current_truck = Truck(
@@ -97,6 +134,11 @@ class GlobalClass:
 
         self.extreme_points = [(0, 0, 0, 0 , 0)]
         self.total_cost += self.current_truck.cost
+        
+        # 新车厢时重置统计缓存（新增）
+        self._cached_avg_height = 0.0
+        self._cached_max_height = 0
+        self._stats_dirty = False
 
         new_record = [self.current_truck.truck_id, truck_model, 0.0, 0.0]
         self.history_records.append(new_record)

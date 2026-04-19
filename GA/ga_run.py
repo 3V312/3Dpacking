@@ -6,12 +6,14 @@ from datetime import datetime
 plt.rcParams['font.sans-serif'] = ['SimHei']
 plt.rcParams['axes.unicode_minus'] = False
 
-from pymoo.algorithms.moo.nsga2 import NSGA2
+from pymoo.algorithms.soo.nonconvex.ga import GA
 from pymoo.optimize import minimize
 
 # 【修复】显式导入算子类
 from pymoo.operators.crossover.pntx import TwoPointCrossover
+from pymoo.operators.mutation.pm import PolynomialMutation
 from pymoo.operators.mutation.inversion import InversionMutation
+from pymoo.core.mutation import Mutation
 
 # 【关键】引入 pathos 进程池
 from pathos.multiprocessing import ProcessingPool as Pool
@@ -19,6 +21,30 @@ from pathos.multiprocessing import ProcessingPool as Pool
 from Draw import draw_report
 from Fitness import PackingProblem, ValidItemSampling
 from Analysis import analysis
+
+
+class AdaptiveMutation(Mutation):
+    """自适应组合变异：前期强探索，后期精细调优"""
+    def __init__(self):
+        super().__init__()
+        self.pm_weak = PolynomialMutation(prob=0.1, eta=20)
+        self.pm_strong = PolynomialMutation(prob=0.25, eta=5)
+        self.inv = InversionMutation(prob=0.5)
+    
+    def _do(self, problem, X, **kwargs):
+        algorithm = kwargs.get("algorithm", None)
+        if algorithm is not None and hasattr(algorithm, 'n_gen'):
+            gen = algorithm.n_gen
+            # 前 15 代用强变异，之后用弱变异
+            if gen < 15:
+                X = self.pm_strong._do(problem, X, **kwargs)
+            else:
+                X = self.pm_weak._do(problem, X, **kwargs)
+        else:
+            X = self.pm_weak._do(problem, X, **kwargs)
+        
+        X = self.inv._do(problem, X, **kwargs)
+        return X
 
 
 def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
@@ -35,11 +61,11 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
 
     # --- 3. 配置算法 (实例化算子对象) ---
 
-    algorithm = NSGA2(
-        pop_size=50,
+    algorithm = GA(
+        pop_size=100,
         sampling=ValidItemSampling(),
         crossover=TwoPointCrossover(prob=0.9),
-        mutation=InversionMutation(prob=0.3),
+        mutation=AdaptiveMutation(),
         eliminate_duplicates=True
     )
 
@@ -66,7 +92,7 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
         return None
 
     # --- 5. 可视化与结果处理 ---
-    history_f = [h.opt.get("F")[:, 0].min() for h in res.history]
+    history_f = [h.opt.get("F")[0] for h in res.history]
     plt.figure(figsize=(8, 4))
     plt.plot(range(len(history_f)), history_f, 'b-')
     plt.title(f"GA 优化收敛曲线 ({mode})")
@@ -75,33 +101,11 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
     plt.grid(True, ls='--')
     plt.show()
 
-    best_idx = np.argmin(res.F[:, 0])
-    best_x = res.X[best_idx]
+    best_x = res.X
     detailed_result = problem.get_detailed_result(best_x)
     real_truck_count = detailed_result.get("total_trucks", 0)
     history = detailed_result.get("history", [])
     avg_vol_util = np.mean([r[2] for r in history]) if history else 0
-
-    if res.F.shape[1] >= 2:
-        plt.figure(figsize=(7, 5))
-        plt.scatter(res.F[:, 0], res.F[:, 1], edgecolors="r", facecolors="none")
-        plt.title("Pareto 最优解集")
-        if mode == "min_cost":
-            plt.xlabel(f"目标 1: 成本")
-        else:
-            plt.xlabel(f"目标 1: 车辆数")
-        if mode == "fixed":
-            plt.ylabel(f"目标 2: 低装载率惩罚")
-        else:
-            plt.ylabel(f"目标 2: 利用率惩罚")
-        f1_range = res.F[:, 0].max() - res.F[:, 0].min()
-        if f1_range > 0:
-            plt.xlim(res.F[:, 0].min() - f1_range * 0.1, res.F[:, 0].max() + f1_range * 0.1)
-        f2_range = res.F[:, 1].max() - res.F[:, 1].min()
-        if f2_range > 0:
-            plt.ylim(res.F[:, 1].min() - f2_range * 0.1, res.F[:, 1].max() + f2_range * 0.1)
-        plt.grid(True, ls='--')
-        plt.show()
 
     structured_data = analysis(detailed_result)
 
@@ -111,27 +115,27 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
     draw_report(
         structured_data=structured_data,
         history=res.history,       
-        pareto_front=res.F,        
+        pareto_front=None,         # 单目标不需要帕累托前沿
         output_dir=plot_save_path  
     )
 
-    # 保存帕累托前沿数据
-    if res.F is not None:
-        import pandas as pd
-        pareto_data = {
-            'Solution_Index': list(range(len(res.F))),
-            'F1_Objective': res.F[:, 0],
-            'F2_Objective': res.F[:, 1]
-        }
-        df = pd.DataFrame(pareto_data)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-        save_path = rf"D:\PyCharm 2025.2.3\PROJECTS\3Dpacking\result\Pareto_{mode}_{timestamp}.csv"
-        df.to_csv(save_path, index=False)
-        print(f">>> 帕累托前沿数据已保存至: {save_path}")
+    # 保存单目标结果数据
+    import pandas as pd
+    single_data = {
+        'Best_Solution_Index': [0],
+        'F1_Objective': [res.F[0]],
+        'Real_Truck_Count': [real_truck_count],
+        'Average_Volume_Utilization': [avg_vol_util]
+    }
+    df = pd.DataFrame(single_data)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    save_path = rf"D:\PyCharm 2025.2.3\PROJECTS\3Dpacking\result\Single_{mode}_{timestamp}.csv"
+    df.to_csv(save_path, index=False)
+    print(f">>> 单目标结果数据已保存至: {save_path}")
 
     print(f"\n>>> 任务全部完成！图表已保存至: {plot_save_path}")
     return structured_data
 
 
 if __name__ == "__main__":
-    run_ga_task(mode="fixed", fixed_model=2, n_jobs=8, n_gen=100)
+    run_ga_task(mode="min_trucks", fixed_model=2, n_jobs=4, n_gen=100)
