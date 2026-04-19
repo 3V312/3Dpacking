@@ -10,7 +10,7 @@ class ValidItemSampling(Sampling):
 
         for i in range(n_samples):
             # 第一部分：货物编码（50个基因，1-5）
-            base_items = [1, 2, 3, 4, 5]
+            base_items = [4, 5, 1, 2, 3]  # 固定的前5个基因
             remaining = np.random.randint(1, 6, size=45)
             final_items = np.concatenate([np.array(base_items), remaining])
             np.random.shuffle(final_items)
@@ -85,16 +85,29 @@ class PackingProblem(ElementwiseProblem):
                 low_util_penalty += (0.5 - min_vol_util) * 10.0
 
             if self.mode == "fixed":
-                # fixed模式：单目标优化，最小化车辆数 + 低装载率惩罚
-                f1 = total_trucks
-                low_util_penalty = 0.0
-                if min_vol_util < 0.5:
-                    low_util_penalty = (0.5 - min_vol_util) * 10.0
-                f1 += low_util_penalty
+                # fixed模式：强分层适应度（大幅增强内部梯度）
+                vol_utils = [r[2] for r in result.get("history", [])]
+                if vol_utils:
+                    utilization_variance = np.var(vol_utils)
+                    min_util = min(vol_utils)
+                    avg_util = np.mean(vol_utils)
+                    
+                    # 强化版分层适应度：
+                    # 第1层：车辆数（权重100，确保绝对优先）
+                    # 第2层：平均利用率（权重50，鼓励整体装得满）
+                    # 第3层：方差（权重30，鼓励均衡装载）
+                    # 第4层：最小利用率（权重20，避免极端空车）
+                    f1 = (total_trucks * 100.0 + 
+                          (1 - avg_util) * 50.0 +
+                          utilization_variance * 30.0 +
+                          (1 - min_util) * 20.0)
+                else:
+                    f1 = total_trucks * 100.0
+
             elif self.mode == "min_trucks":
-                # min_trucks模式：单目标优化，最小化车辆数 + 利用率惩罚
+                # min_trucks模式：纯粹最小化车辆数
                 f1 = total_trucks
-                f1 += (1 - avg_vol_util) *50.0
+
             else:
                 # min_cost模式：单目标优化，最小化成本 + 利用率惩罚
                 f1 = total_cost

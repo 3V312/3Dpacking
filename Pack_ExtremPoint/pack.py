@@ -1,5 +1,43 @@
 import numpy as np
 import bisect
+from numba import njit
+
+@njit
+def get_valid_points_numba(px, py, pz, candidates, h_map, l, w, h, truck_L, truck_W, truck_H):
+    """Numba 加速版本的有效极点筛选"""
+    valid_indices = []
+    
+    for idx in candidates:
+        x = int(px[idx])
+        y = int(py[idx])
+        z = int(pz[idx])
+        
+        # 基本边界检查
+        if x + l > truck_L or y + w > truck_W or z + h > truck_H:
+            continue
+        
+        # 检查区域内是否有易碎品标记(-1)和最大高度
+        has_fragile = False
+        max_h = 0
+        
+        for i in range(l):
+            for j in range(w):
+                val = h_map[x + i, y + j]
+                if val == -1:
+                    has_fragile = True
+                    break
+                if val > max_h:
+                    max_h = val
+            if has_fragile:
+                break
+        
+        if has_fragile:
+            continue
+        
+        if max_h <= z:
+            valid_indices.append(idx)
+    
+    return np.array(valid_indices, dtype=np.int64)
 
 def get_valid_points(item, orient, global_sys):
     l, w, h = orient
@@ -23,16 +61,14 @@ def get_valid_points(item, orient, global_sys):
         return []
 
     h_map = global_sys.height_map
-    valid_indices = []
-
-    for i in candidates:
-        x, y, z = int(px[i]), int(py[i]), int(pz[i])
-        region = h_map[x:x+l, y:y+w]
-        max_h = np.max(region)
-        if max_h <= z and not np.any(region == -1):
-            valid_indices.append(int(i))
-
-    return valid_indices
+    
+    # 调用 Numba 加速函数
+    valid_indices = get_valid_points_numba(
+        px, py, pz, candidates, h_map, 
+        l, w, h, truck.L, truck.W, truck.H
+    )
+    
+    return valid_indices.tolist()
 
 def update_max_weight(global_sys):
     h_map = global_sys.height_map
@@ -111,10 +147,6 @@ def pack(global_sys, item):
         for idx in valid_indices:
             p = global_sys.extreme_points[idx]
             
-            # 硬约束：易碎品不能放在底层（Z=0）
-            if item.category == "易碎" and p[2] == 0:
-                continue
-            
             target_z = p[2] + orient[2]
             if target_z == p[3] or target_z == p[4]:
                 return packing(global_sys, item, orient, p)
@@ -123,9 +155,8 @@ def pack(global_sys, item):
             best_fit = (orient, global_sys.extreme_points[valid_indices[0]])
 
     if best_fit:
-        # 再次检查best_fit是否违反易碎品约束
+        # 检查易碎品约束：空车厢时允许放底层
         if item.category == "易碎" and best_fit[1][2] == 0:
-            # 关键修改：如果车厢是空的，允许易碎品放底层
             if global_sys.current_truck.load_space == 0:
                 return packing(global_sys, item, best_fit[0], best_fit[1])
             return "CATEGORY_FAIL"

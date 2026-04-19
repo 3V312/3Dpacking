@@ -4,9 +4,9 @@
 """
 import sys
 import time
-import cProfile
-import pstats
-from io import StringIO
+# import cProfile
+# import pstats
+# from io import StringIO
 from datetime import datetime
 sys.path.append(r'D:\PyCharm 2025.2.3\PROJECTS\3Dpacking')
 from Pack_ExtremPoint.Extrempoint_core import Extrempoint_core
@@ -14,28 +14,29 @@ from GA.Analysis import analysis
 from GA.Draw import draw_report
 
 def run_test():
+    
     start_time = time.time()
     
     mock_ga_coding = [4,5,1,2,3]
     mock_truck_sequence = [2]
 
-    # 性能分析
-    profiler = cProfile.Profile()
-    profiler.enable()
+    # # 性能分析
+    # profiler = cProfile.Profile()
+    # profiler.enable()
     
     result = Extrempoint_core(mock_ga_coding, mock_truck_sequence, 25, return_details=True)
     
-    profiler.disable()
+    # profiler.disable()
     
     elapsed_time = time.time() - start_time
     print(f"\n>>> 总耗时: {elapsed_time:.2f} 秒")
     
-    # 输出性能报告（按累计时间排序，显示前20个）
-    s = StringIO()
-    ps = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
-    ps.print_stats(20)
-    print("\n>>> 性能分析报告（前20个最耗时函数）:")
-    print(s.getvalue())
+    # # 输出性能报告（按累计时间排序，显示前20个）
+    # s = StringIO()
+    # ps = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
+    # ps.print_stats(20)
+    # print("\n>>> 性能分析报告（前20个最耗时函数）:")
+    # print(s.getvalue())
     
     # 调用分析函数
     if result:

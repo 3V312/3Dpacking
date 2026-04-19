@@ -67,7 +67,7 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     
     # 优化：延迟检查计数器（每装N个货物才检查一次填平逻辑）
     items_since_last_check = 0
-    CHECK_INTERVAL = 10
+    CHECK_INTERVAL = 45
 
     while True:
         rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}

@@ -8,6 +8,7 @@ plt.rcParams['axes.unicode_minus'] = False
 
 from pymoo.algorithms.soo.nonconvex.ga import GA
 from pymoo.optimize import minimize
+from pymoo.operators.selection.tournament import TournamentSelection, compare
 
 # 【修复】显式导入算子类
 from pymoo.operators.crossover.pntx import TwoPointCrossover
@@ -23,33 +24,20 @@ from Fitness import PackingProblem, ValidItemSampling
 from Analysis import analysis
 
 
-class CombinedMutation(Mutation):
-    """组合变异：强多项式变异 + 反转变异"""
-    def __init__(self):
-        super().__init__()
-        self.pm = PolynomialMutation(prob=0.2, eta=8)
-        self.inv = InversionMutation(prob=0.5)
-    
-    def _do(self, problem, X, **kwargs):
-        X = self.pm._do(problem, X, **kwargs)
-        X = self.inv._do(problem, X, **kwargs)
-        return X
-
-
 class AdaptiveMutation(Mutation):
     """自适应组合变异：前期强探索，后期精细调优"""
     def __init__(self):
         super().__init__()
-        self.pm_weak = PolynomialMutation(prob=0.1, eta=30)
-        self.pm_strong = PolynomialMutation(prob=0.2, eta=15)
-        self.inv = InversionMutation(prob=0.5)
+        self.pm_weak = PolynomialMutation(prob=0.25, eta=12)
+        self.pm_strong = PolynomialMutation(prob=0.5, eta=6)
+        self.inv = InversionMutation(prob=0.6)
     
     def _do(self, problem, X, **kwargs):
         algorithm = kwargs.get("algorithm", None)
         if algorithm is not None and hasattr(algorithm, 'n_gen'):
             gen = algorithm.n_gen
-            # 前 15 代用强变异，之后用弱变异
-            if gen < 15:
+            # 前 35 代用强变异，之后用弱变异
+            if gen < 35:
                 X = self.pm_strong._do(problem, X, **kwargs)
             else:
                 X = self.pm_weak._do(problem, X, **kwargs)
@@ -77,11 +65,12 @@ def run_ga_single_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
     # --- 3. 配置算法 (实例化算子对象) ---
 
     algorithm = GA(
-        pop_size=50,
+        pop_size=80,  # 增大种群到80
         sampling=ValidItemSampling(),
-        crossover=TwoPointCrossover(prob=0.9),
+        selection=TournamentSelection(func_comp=compare, pressure=2),  # 锦标赛规模=2（低选择压力）
+        crossover=TwoPointCrossover(prob=0.85),
         mutation=AdaptiveMutation(),
-        eliminate_duplicates=True
+        eliminate_duplicates=False  # 关闭去重，允许更多多样性
     )
 
     # --- 4. 执行优化 ---
@@ -152,4 +141,4 @@ def run_ga_single_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
 
 
 if __name__ == "__main__":
-    run_ga_single_task(mode="fixed", fixed_model=2, n_jobs=8, n_gen=8)
+    run_ga_single_task(mode="fixed", fixed_model=2, n_jobs=8, n_gen=50)
