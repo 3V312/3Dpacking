@@ -63,7 +63,7 @@ class PackingProblem(ElementwiseProblem):
         else:
             ga_truck_sequence = x[60:].astype(int)
 
-        result = Extrempoint_core(ga_coding, ga_truck_sequence, min_area=9, return_details=False)
+        result = Extrempoint_core(ga_coding, ga_truck_sequence, min_area=20, return_details=False)
 
         if not result:
             f1 = 50000.0 if self.mode == "min_cost" else 50.0
@@ -71,24 +71,32 @@ class PackingProblem(ElementwiseProblem):
         else:
             total_trucks = float(result.get("total_trucks", 15))
             total_cost = float(result.get("total_cost", 15000))
-            unpacked_count = result.get("unpacked_count", 0)
-            history = result.get("history", [])
-            avg_vol_util = np.mean([r[2] for r in history]) if history else 0.0
+
+            min_vol_util = result.get("min_vol_util", 1.0)
+            avg_vol_util = result.get("avg_vol_util", 1.0)
+            low_util_penalty = 0.0
+            if min_vol_util < 0.5:
+                low_util_penalty += (0.5 - min_vol_util) * 10.0
 
             if self.mode == "fixed":
-                penalty = unpacked_count * 1.5
-                f1 = total_trucks + penalty
-                completion_rate = (self.total_items_count - unpacked_count) / self.total_items_count
-                f2 = -(avg_vol_util * completion_rate)
+                # fixed模式：F1=车辆数，F2=低装载率惩罚（只惩罚<50%）
+                f1 = total_trucks
+                low_util_penalty = 0.0
+                if min_vol_util < 0.5:
+                    low_util_penalty = (0.5 - min_vol_util) * 10.0
+                f2 = low_util_penalty
+            elif self.mode == "min_trucks":
+                # min_trucks模式：F1=车辆数，F2=利用率惩罚（所有利用率）
+                f1 = total_trucks
+                f2 = (1 - avg_vol_util) * 10.0 * 10.0
             else:
-                penalty = unpacked_count * 2000.0
-                f1 = total_cost + penalty
-                completion_rate = (self.total_items_count - unpacked_count) / self.total_items_count
-                f2 = -(avg_vol_util * completion_rate)
+                # min_cost模式：F1=成本，F2=利用率惩罚（所有利用率）
+                f1 = total_cost
+                f2 = (1 - avg_vol_util) * 10.0 * 10.0
 
         out["F"] = np.array([f1, f2], dtype=float)
 
     def get_detailed_result(self, x):
         items = x[:60].astype(int)
         trucks = np.full(15, self.fixed_model) if self.mode == "fixed" else x[60:].astype(int)
-        return Extrempoint_core(items, trucks, min_area=9, return_details=True)
+        return Extrempoint_core(items, trucks, min_area=20, return_details=True)

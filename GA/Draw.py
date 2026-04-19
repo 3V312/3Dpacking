@@ -10,7 +10,7 @@ from Pack_ExtremPoint.config import TRUCK_CONFIG
 plt.rcParams['font.sans-serif'] = ['SimHei']
 plt.rcParams['axes.unicode_minus'] = False
 
-def draw_complete_report(structured_data, history=None, pareto_front=None, output_dir=None):
+def draw_report(structured_data, history=None, pareto_front=None, output_dir=None):
     """
     一站式绘图：生成车辆3D图、收敛曲线和帕累托前沿
     :param structured_data: Analysis.py 返回的报表数据

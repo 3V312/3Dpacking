@@ -1,6 +1,6 @@
 import numpy as np
 from Pack_ExtremPoint.config import ITEMS_CONFIG, TRUCK_CONFIG
-from Pack_ExtremPoint.pack import pack
+from Pack_ExtremPoint.pack import pack, update_max_weight
 from Pack_ExtremPoint.resources import Item, GlobalClass, Truck
 
 _GLOBAL_ITEMS_CONFIG = ITEMS_CONFIG
@@ -65,7 +65,7 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     consecutive_fails = 0
 
     while True:
-
+        start_z = min(p[2] for p in global_sys.extreme_points) if global_sys.extreme_points else 0
 
         rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}
         if not rem_dict:
@@ -84,23 +84,41 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
         if result == "SUCCESS":
             inventory[cat_key].pop(0)
             consecutive_fails = 0
+            # 检查是否层已满
+            # 判断标准：放置后最小z坐标增大，说明空缺被填平，层已满
+            if global_sys.extreme_points:
+                new_min_z = min(p[2] for p in global_sys.extreme_points)
+                if new_min_z > start_z:
+                    # 最小z坐标增大了，说明填平了一层
+                    # print(f"[DEBUG] LAYER_FULL detected! start_z={start_z}, new_min_z={new_min_z}")
+                    if start_z == 0:
+                        update_max_weight(global_sys)
+                    # 直接处理LAYER_FULL逻辑
+                    current_min_z = min(p[2] for p in global_sys.extreme_points)
+                    distance = global_sys.current_truck.H - current_min_z
+                    # print(f"[DEBUG] LAYER_FULL triggered! distance={distance}, H={global_sys.current_truck.H}")
+                    if 43 < distance < 100:
+                        gene_idx = 3  # 切换到易碎品
+                        # print(f"[DEBUG] Switching to fragile items (G3)")
+                    else:
+                        gene_idx = (gene_idx + 1) % num_cats  # 切换到下一个货物类型
+                        # print(f"[DEBUG] Switching to next category, gene_idx={gene_idx}")
+                    # 跳过当前inventory中为空的货物类型，找到下一个有货的类型
+                    for _ in range(5):
+                        cat_key_check = f"G{ga_coding[gene_idx]}"
+                        if inventory[cat_key_check]:
+                            break
+                        gene_idx = (gene_idx + 1) % num_cats
+                    # 层满不是失败，重置失败计数
+                    consecutive_fails = 0
+                    continue
         elif result == "CATEGORY_FAIL":
             gene_idx = (gene_idx + 1) % num_cats
             consecutive_fails += 1
             active_cats_count = len([k for k, v in inventory.items() if len(v) > 0])
             if consecutive_fails >= active_cats_count:
                 result = "TRUCK_END"
-        elif result == "LAYER_FULL":
-            current_min_z = min(p[2] for p in global_sys.extreme_points)
-            distance = global_sys.current_truck.H - current_min_z
-            if 43 < distance < 100:
-                gene_idx = 3
-            else:
-                gene_idx = (gene_idx + 1) % num_cats
-            consecutive_fails += 1
-            active_cats_count = len([k for k, v in inventory.items() if len(v) > 0])
-            if consecutive_fails >= active_cats_count:
-                result = "TRUCK_END"
+
 
         if result == "TRUCK_END":
             global_sys.update_record()
@@ -111,15 +129,22 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
             consecutive_fails = 0
 
     # 结果处理
+    min_vol_util = 1.0
+    avg_vol_util = 1.0
+    if global_sys.history_records:
+        min_vol_util = min(record[2] for record in global_sys.history_records if len(record) >= 3)
+        avg_vol_util = np.mean([record[2] for record in global_sys.history_records if len(record) >= 3])
+    
     res = {
         "total_trucks": global_sys.total_truck_count,
         "total_cost": global_sys.total_cost,
-        "history": global_sys.history_records
+        "min_vol_util": min_vol_util,
+        "avg_vol_util": avg_vol_util,
     }
     if return_details:
         res["packed_items"] = [
             {"id": i.item_id, "truck_id": i.truck_id, "pos": i.pos, "orient": i.current_orient,"orient_map": i.possible_orientations}
             for i in all_items_list if i.is_packed
         ]
-
+        res["history"] = global_sys.history_records  # 添加历史记录
     return res

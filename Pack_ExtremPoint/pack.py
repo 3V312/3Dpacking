@@ -80,10 +80,10 @@ def renew_extreme_points(global_sys, orient, point):
         clh, cbh = calc_lh_bh(x, y)
         new_candidates.append((x, y, cz, clh, cbh))
     #更新
-    min_dim = 20
+
     for cp in new_candidates:
         cx, cy, cz = cp[0], cp[1], cp[2]
-        if (truck.L - cx) < min_dim or (truck.W - cy) < min_dim:
+        if (truck.L - cx) < global_sys.min_area or (truck.W - cy) < global_sys.min_area:
             continue
         if cz < int(h_map[cx, cy]):
             continue
@@ -118,13 +118,6 @@ def pack(global_sys, item):
 
     if best_fit:
         return packing(global_sys, item, best_fit[0], best_fit[1])
-
-    #是否填平？
-    current_min_z = min(p[2] for p in global_sys.extreme_points)
-    if current_min_z > start_z:
-        if start_z == 0:
-            update_max_weight(global_sys)
-        return "LAYER_FULL"
 
     return "CATEGORY_FAIL"
 

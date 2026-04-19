@@ -5,7 +5,7 @@ from datetime import datetime
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from GA.Draw import draw_complete_report
+from GA.Draw import draw_report
 
 def draw_from_excel(excel_path, output_dir=None):
     if not os.path.exists(excel_path):
@@ -53,7 +53,7 @@ def draw_from_excel(excel_path, output_dir=None):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M")
         output_dir = rf"D:\PyCharm 2025.2.3\PROJECTS\3Dpacking\result\ReDraw_{timestamp}"
 
-    draw_complete_report(structured_data=structured_data, output_dir=output_dir)
+    draw_report(structured_data=structured_data, output_dir=output_dir)
     print(">>> 绘图完成！")
 
 if __name__ == "__main__":
