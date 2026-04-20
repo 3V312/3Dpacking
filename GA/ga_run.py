@@ -39,9 +39,9 @@ class HybridMutation(Mutation):
         random_items = np.random.randint(1, 6, size=(n_rows, 50))
         X[:, :50][mask_item] = random_items[mask_item]
 
-        # 2. 车辆基因（后10位）：在 [1, 2] 范围内随机替换
-        mask_truck = np.random.random((n_rows, 10)) < self.prob_truck
-        random_trucks = np.random.randint(1, 3, size=(n_rows, 10))
+        # 2. 车辆基因（后24位）：在 [1, 16] 范围内随机替换
+        mask_truck = np.random.random((n_rows, 24)) < self.prob_truck
+        random_trucks = np.random.randint(1, 17, size=(n_rows, 24))
         X[:, 50:][mask_truck] = random_trucks[mask_truck]
         
         return X
@@ -92,7 +92,7 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
             return None
 
         # --- 5. 可视化与结果处理 ---
-        history_f = [h.opt.get("F")[0] for h in res.history]
+        history_f = [float(h.opt.get("F")[0].item()) if hasattr(h.opt.get("F")[0], 'item') else float(h.opt.get("F")[0]) for h in res.history]
         
         plt.figure(figsize=(10, 6))
         plt.plot(range(1, len(history_f) + 1), history_f, 'b-', linewidth=2, label='最优适应度')
@@ -105,7 +105,7 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
         # 【新增】添加初始值标注
         plt.scatter([1], [history_f[0]], color='green', s=100, zorder=5)
         plt.text(1, history_f[0] + 50, f'{history_f[0]:.0f}', ha='right', fontsize=10)
-        
+
         plt.title(f"GA 优化收敛曲线 ({mode}) - {n_gen}代", fontsize=14, fontweight='bold')
         plt.xlabel("进化代数", fontsize=12)
         plt.ylabel("最优目标值（运输成本）", fontsize=12)
@@ -227,4 +227,4 @@ def run_ga_task(mode="min_cost", fixed_model=None, n_jobs=4, n_gen=100):
 
 
 if __name__ == "__main__":
-    run_ga_task(mode="min_cost", fixed_model=2, n_jobs=4, n_gen=80)
+    run_ga_task(mode="min_cost", fixed_model=1, n_jobs=8, n_gen=3)

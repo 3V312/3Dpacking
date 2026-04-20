@@ -6,13 +6,15 @@ from Pack_ExtremPoint.resources import Item, GlobalClass, Truck
 _GLOBAL_ITEMS_CONFIG = ITEMS_CONFIG
 _GLOBAL_TRUCK_CONFIG = TRUCK_CONFIG
 
-def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=False):
-    #类型转换
+
+def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=False, single_truck_mode=False,
+                     max_trucks=None):
+    # 类型转换
     if isinstance(ga_coding, np.ndarray):
         ga_coding = ga_coding.astype(int).tolist()
     if isinstance(ga_truck_sequence, np.ndarray):
         ga_truck_sequence = ga_truck_sequence.astype(int).tolist()
-    #初始化
+    # 初始化
     inventory = {f"G{i}": [] for i in range(1, 6)}
     all_items_list = []
 
@@ -47,7 +49,8 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
 
     global_sys = GlobalClass(truck_specs_list=[], items_list=all_items_list, min_area=min_area)
 
-    global_sys.current_truck = Truck(first_model, t_cfg["L"], t_cfg["W"], t_cfg["H"], t_cfg["max_weight"], t_cfg["cost"])
+    global_sys.current_truck = Truck(first_model, t_cfg["L"], t_cfg["W"], t_cfg["H"], t_cfg["max_weight"],
+                                     t_cfg["cost"])
     global_sys.current_truck.truck_id = 1
     global_sys.total_truck_count = 1
     global_sys.total_cost = t_cfg["cost"]
@@ -64,7 +67,10 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     num_cats = len(ga_coding)
     consecutive_fails = 0
     force_fragile = False
-    
+
+    # 【新增】车辆计数器
+    trucks_opened = 1
+
     # 优化：延迟检查计数器（每装N个货物才检查一次填平逻辑）
     items_since_last_check = 0
     CHECK_INTERVAL = 60
@@ -97,7 +103,7 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
 
             # 优化：只在达到检查间隔时才执行完整检查
             need_full_check = (items_since_last_check >= CHECK_INTERVAL)
-            
+
             if need_full_check:
                 truck = global_sys.current_truck
                 used_volume = truck.load_space
@@ -122,16 +128,26 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
             if consecutive_fails >= active_cats_count:
                 result = "TRUCK_END"
 
-
         if result == "TRUCK_END":
+            # 【新增】单车模式：触发换车时立即跳出
+            if single_truck_mode:
+                global_sys.update_record()
+                break
+
+            # 【新增】最大车辆数限制
+            if max_trucks is not None and trucks_opened >= max_trucks:
+                global_sys.update_record()
+                break
+
             global_sys.update_record()
             rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}
             if not rem_dict:
                 break
-                
+
             next_model = ga_truck_sequence[truck_seq_idx % num_trucks]
             truck_seq_idx += 1
             global_sys.open_new_truck(next_model)
+            trucks_opened += 1  # 【新增】计数
             consecutive_fails = 0
             items_since_last_check = 0
             force_fragile = False
@@ -144,7 +160,7 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     if global_sys.history_records:
         min_vol_util = min(record[2] for record in global_sys.history_records if len(record) >= 3)
         avg_vol_util = np.mean([record[2] for record in global_sys.history_records if len(record) >= 3])
-    
+
     res = {
         "total_trucks": global_sys.total_truck_count,
         "total_cost": global_sys.total_cost,
@@ -153,7 +169,8 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     }
     if return_details:
         res["packed_items"] = [
-            {"id": i.item_id, "truck_id": i.truck_id, "pos": i.pos, "orient": i.current_orient,"orient_map": i.possible_orientations}
+            {"id": i.item_id, "truck_id": i.truck_id, "pos": i.pos, "orient": i.current_orient,
+             "orient_map": i.possible_orientations}
             for i in all_items_list if i.is_packed
         ]
         res["history"] = global_sys.history_records
