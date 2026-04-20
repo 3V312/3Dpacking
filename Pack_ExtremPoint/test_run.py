@@ -18,7 +18,7 @@ def run_test():
     start_time = time.time()
     
     mock_ga_coding = [4,5,1,2,3]
-    mock_truck_sequence = [2]
+    mock_truck_sequence = [1]
 
     # # 性能分析
     # profiler = cProfile.Profile()

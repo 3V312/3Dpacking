@@ -67,7 +67,7 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
     
     # 优化：延迟检查计数器（每装N个货物才检查一次填平逻辑）
     items_since_last_check = 0
-    CHECK_INTERVAL = 45
+    CHECK_INTERVAL = 60
 
     while True:
         rem_dict = {k: len(v) for k, v in inventory.items() if len(v) > 0}
@@ -99,30 +99,22 @@ def Extrempoint_core(ga_coding, ga_truck_sequence, min_area, return_details=Fals
             need_full_check = (items_since_last_check >= CHECK_INTERVAL)
             
             if need_full_check:
-                avg_height = global_sys.cached_avg_height
-                current_max_h = global_sys.cached_max_height
-
-                is_layer_full = (avg_height > current_max_h * 0.7 and current_max_h > 0)
-
-                if is_layer_full:
-                    truck = global_sys.current_truck
-                    used_volume = truck.load_space
-                    if used_volume > truck.max_val * 0.7:
-                        force_fragile = True
-                    else:
-                        force_fragile = False
-                        gene_idx = (gene_idx + 1) % num_cats
-                        for _ in range(5):
-                            cat_key_check = f"G{ga_coding[gene_idx]}"
-                            if inventory[cat_key_check]:
-                                break
-                            gene_idx = (gene_idx + 1) % num_cats
-                    
-                    consecutive_fails = 0
-                    items_since_last_check = 0
-                    continue
+                truck = global_sys.current_truck
+                used_volume = truck.load_space
+                if used_volume > truck.max_val * 0.7:
+                    force_fragile = True
                 else:
-                    items_since_last_check = 0
+                    force_fragile = False
+                    gene_idx = (gene_idx + 1) % num_cats
+                    for _ in range(5):
+                        cat_key_check = f"G{ga_coding[gene_idx]}"
+                        if inventory[cat_key_check]:
+                            break
+                        gene_idx = (gene_idx + 1) % num_cats
+
+                consecutive_fails = 0
+                items_since_last_check = 0
+                continue
         elif result == "CATEGORY_FAIL":
             gene_idx = (gene_idx + 1) % num_cats
             consecutive_fails += 1

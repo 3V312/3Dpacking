@@ -12,6 +12,9 @@ def analysis(result):
     packed_items = result.get("packed_items", [])
     total_trucks = result.get("total_trucks", 0)
     total_cost = result.get("total_cost", 0)
+    
+    # 【新增】获取基因编码，如果存在的话
+    ga_coding = result.get("ga_coding", None)
 
     # 结构化数据存储
     structured_data = {
@@ -50,6 +53,12 @@ def analysis(result):
         "平均载重率": avg_weight_util,
         "平均载容率": avg_vol_util
     }
+
+    # 【新增】将基因编码加入总览信息，方便存入 Excel
+    if ga_coding is not None:
+        # 将数组转为字符串存储，例如: "[1, 2, 3, ...]"
+        overview["GA_Coding_Items"] = str(ga_coding[:50].tolist())
+        overview["GA_Coding_Trucks"] = str(ga_coding[50:].tolist())
 
     _auto_save(structured_data, overview)
     return structured_data

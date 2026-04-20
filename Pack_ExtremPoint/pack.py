@@ -135,7 +135,7 @@ def pack(global_sys, item):
         return "TRUCK_END"
 
     orients = list(item.possible_orientations.keys())
-    np.random.shuffle(orients)
+    # np.random.shuffle(orients)  <-- 建议注释掉这行，或者在程序最开头设置 np.random.seed(42)
 
     best_fit = None
 
